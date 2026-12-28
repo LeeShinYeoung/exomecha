@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/LeeShinYeoung/exomecha/internal/agent"
+	"github.com/LeeShinYeoung/exomecha/internal/git"
 	"github.com/LeeShinYeoung/exomecha/internal/logging"
 )
 
@@ -62,6 +63,18 @@ func (r *runs) take(ctx context.Context, ro role, n int, repos []repoRun, said s
 		heads = append(heads, head)
 	}
 	return heads, true, nil
+}
+
+// pushFailed sends the issue to stuck when GitHub would refuse the push on every try, and returns
+// any other error for the loop to try again. said is what the AI said about its work.
+func (r *runs) pushFailed(ctx context.Context, ro role, n int, rr repoRun, err error, said string) error {
+	refused, ok := errors.AsType[*git.RefusedError](err)
+	if !ok {
+		return fmt.Errorf("%s: %w", rr.Repo, err)
+	}
+	return r.stuck(ctx, ro, n, fmt.Sprintf("GitHub refused the push%s: %s.\n\n"+
+		"Take that change out of the PRD, or give exomecha's GitHub token the permission it lacks. For a workflow file, that is Workflows: Read and write.",
+		rr.where(), refused.Reason), said)
 }
 
 const badResult = "the AI's result was not in the expected form"

@@ -1,12 +1,14 @@
 package git_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/LeeShinYeoung/exomecha/internal/git"
 	"github.com/LeeShinYeoung/exomecha/internal/git/gittest"
 )
 
@@ -154,6 +156,40 @@ func TestPushCommit(t *testing.T) {
 	}
 	if got := gittest.Parents(t, f.origin, "exomecha/prd-1"); !slices.Equal(got, []string{base}) {
 		t.Errorf("parents = %v, want only main %s (old branch replaced)", got, base)
+	}
+}
+
+func TestPushCommitTellsARefusalFromOtherErrors(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		reject func(t *testing.T, repo string)
+		want   string // the refusal's reason, "" for another error
+	}{
+		{"a workflow file", gittest.RefuseWorkflows,
+			"refusing to allow a Personal Access Token to create or update workflow `.github/workflows/ci.yml` without `workflow` scope"},
+		{"an error on GitHub's side", func(t *testing.T, repo string) {
+			gittest.RejectPushes(t, repo, "! [remote rejected] 5953931 -> exomecha/prd-1 (Internal Server Error)")
+		}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := setup(t, map[string]string{"README.md": "hello\n"})
+			if err := f.git.Sync(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			c.reject(t, f.origin)
+
+			err := f.git.PushCommit(t.Context(), f.rev(t, "origin/main"), "exomecha/prd-1", false)
+			if err == nil {
+				t.Fatal("PushCommit = nil, want an error")
+			}
+			got := ""
+			if refused, ok := errors.AsType[*git.RefusedError](err); ok {
+				got = refused.Reason
+			}
+			if got != c.want {
+				t.Errorf("reason = %q, want %q (error: %v)", got, c.want, err)
+			}
+		})
 	}
 }
 

@@ -128,13 +128,35 @@ func (g *Git) DropRef(ctx context.Context, name string) error {
 	return err
 }
 
+// RefusedError means GitHub would refuse the same commit on every push, such as one that changes a
+// workflow file when the token may not.
+type RefusedError struct {
+	Reason string // in GitHub's words
+	err    error
+}
+
+func (e *RefusedError) Error() string { return e.err.Error() }
+
+func (e *RefusedError) Unwrap() error { return e.err }
+
+// refusal is how GitHub starts its reason. git prints it in parentheses at the end of a line.
+const refusal = "refusing to allow "
+
 // PushCommit pushes commit to branch on GitHub. force replaces a branch that does not hold commit.
+// The error is a RefusedError when another try cannot work.
 func (g *Git) PushCommit(ctx context.Context, commit, branch string, force bool) error {
 	ref := commit + ":refs/heads/" + branch
 	if force {
 		ref = "+" + ref
 	}
 	_, err := g.runGitHub(ctx, g.repoDir(), "push", "--quiet", "origin", ref)
+	if err == nil {
+		return nil
+	}
+	if _, after, ok := strings.Cut(err.Error(), refusal); ok {
+		line, _, _ := strings.Cut(after, "\n")
+		return &RefusedError{Reason: refusal + strings.TrimSuffix(strings.TrimSpace(line), ")"), err: err}
+	}
 	return err
 }
 

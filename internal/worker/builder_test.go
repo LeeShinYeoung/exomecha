@@ -717,6 +717,41 @@ func TestPushErrorsNameTheRepository(t *testing.T) {
 	}
 }
 
+// The same commit would be refused on every try, so only a person can get past it.
+func TestRefusedPushGoesToStuck(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		worker  string
+		arrange func(e *env) (int, string)
+		step    func(e *env, n int)
+		back    label.Status
+	}{
+		{"builder", func(e *env) (int, string) {
+			prd, name := e.startedPRD()
+			e.play(name, commit(e.t, "feat: x", map[string]string{"x.txt": "x\n"}), builderDone)
+			return prd, name
+		}, (*env).step, label.Ready},
+		{"resolver", func(e *env) (int, string) {
+			prd, name, _ := e.conflicted()
+			e.play(name, resolveWith(e.t, "main\nfeature\n"), resolverDone)
+			return prd, name
+		}, (*env).resolve, label.Review},
+	} {
+		t.Run(c.worker, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, map[string]string{"app.txt": "v1\n"})
+			prd, name := c.arrange(e)
+			gittest.RefuseWorkflows(t, e.origin)
+
+			c.step(e, prd)
+
+			e.wantStatus(prd, label.Stuck)
+			wantStuckComment(t, e.lastComment(prd), "without `workflow` scope", c.back)
+			e.wantRemoved(name)
+		})
+	}
+}
+
 func TestBuilderResultInAnotherFormFails(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, result string }{
