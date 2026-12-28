@@ -48,7 +48,7 @@ builder, reviewer and resolver work on a filed PRD based on its status label.
   sbx policy init balanced
   ```
 
-- A GitHub fine-grained token. `exomecha init` gives you a link to create one.
+- A GitHub fine-grained token. `exomecha init` gives you a link to create one. The token cannot push changes to `.github/workflows`, so a PRD that needs one goes to `status:stuck`. To allow them, add the Workflows permission.
 - A CLAUDE.md in each repository that says how to install the dependencies and run the tests. builder follows it in its sandbox.
 
 ## Installation

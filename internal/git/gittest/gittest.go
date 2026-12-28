@@ -114,3 +114,21 @@ func ReadFile(t *testing.T, origin, ref, path string) string {
 	t.Helper()
 	return Run(t, origin, "show", ref+":"+path)
 }
+
+// RefuseWorkflows makes repo refuse every push with the line git prints when GitHub refuses a
+// workflow file.
+func RefuseWorkflows(t *testing.T, repo string) {
+	t.Helper()
+	RejectPushes(t, repo, "! [remote rejected] 5953931 -> exomecha/prd-1 (refusing to allow a Personal Access Token to create or update workflow `.github/workflows/ci.yml` without `workflow` scope)")
+}
+
+// RejectPushes makes repo reject every push and print line.
+func RejectPushes(t *testing.T, repo, line string) {
+	t.Helper()
+	hooks := t.TempDir()
+	script := "#!/bin/sh\ncat >&2 <<'EOF'\n" + line + "\nEOF\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(hooks, "pre-receive"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	Run(t, repo, "config", "core.hooksPath", hooks)
+}
